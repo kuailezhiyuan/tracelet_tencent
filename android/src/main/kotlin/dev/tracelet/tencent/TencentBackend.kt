@@ -75,6 +75,11 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
         }
         val existing = listeners[listener]
         val native = existing ?: createListener(listener)
+        // Tencent 7.6.1.8 appends even the same listener on re-registration;
+        // removeUpdates removes only one entry. Unregister before replacing
+        // the request so a later stop can fully release acquisition.
+        // If removal fails, retain the mapping and do not add another entry.
+        if (existing != null) stop(listener)
         listeners[listener] = native
         try {
             val ret = if (single) {
@@ -87,14 +92,14 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
                 throw IllegalStateException("Tencent location registration failed (native code " + ret + ")")
             }
         } catch (error: Exception) {
-            if (existing == null) {
-                try {
-                    sdk.removeUpdates(native)
-                    listeners.remove(listener)
-                } catch (cleanupError: Exception) {
-                    error.addSuppressed(cleanupError)
-                    Log.e(TAG, "Could not clean up failed Tencent listener registration", cleanupError)
-                }
+            // Replacements are new registrations too. Clean up any partial
+            // registration before the client attempts to restore its old request.
+            try {
+                sdk.removeUpdates(native)
+                listeners.remove(listener)
+            } catch (cleanupError: Exception) {
+                error.addSuppressed(cleanupError)
+                Log.e(TAG, "Could not clean up failed Tencent listener registration", cleanupError)
             }
             throw error
         }

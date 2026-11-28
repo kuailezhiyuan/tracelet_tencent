@@ -1,6 +1,7 @@
 package dev.tracelet.tencent
 
 import android.os.Looper
+import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationRequest
 import com.tencent.map.geolocation.TencentLocationListener
 import com.tencent.map.geolocation.TencentLocationManager
 import com.tencent.map.geolocation.TencentLocationManagerOptions
@@ -89,6 +90,108 @@ class NativeTencentBackendTest {
         backend.stop(single)
         verify(sdk).removeUpdates(singleListener.value)
         verify(sdk, never()).removeUpdates(continuousListener.value)
+    }
+
+    // Tencent 7.6.1.8 appends registrations (including duplicate listeners),
+    // and removeUpdates removes only the first matching entry.
+    private class SdkRegistrations(sdk: TencentLocationManager) {
+        val continuous = mutableListOf<Pair<TencentLocationRequest, TencentLocationListener>>()
+        val singles = mutableListOf<TencentLocationListener>()
+        var failNextStart = false
+        var failNextStop = false
+
+        init {
+            whenever(sdk.requestLocationUpdates(any(TencentLocationRequest::class.java),
+                any(TencentLocationListener::class.java), any(Looper::class.java))).thenAnswer {
+                continuous.add(it.getArgument<TencentLocationRequest>(0) to it.getArgument(1))
+                if (failNextStart) {
+                    failNextStart = false
+                    2
+                } else 0
+            }
+            whenever(sdk.requestSingleFreshLocation(any(TencentLocationRequest::class.java),
+                any(TencentLocationListener::class.java), any(Looper::class.java))).thenAnswer {
+                singles.add(it.getArgument(1))
+                0
+            }
+            doAnswer {
+                if (failNextStop) {
+                    failNextStop = false
+                    throw IllegalStateException("Unregister failed")
+                }
+                val listener = it.getArgument<TencentLocationListener>(0)
+                val index = continuous.indexOfFirst { entry -> entry.second === listener }
+                if (index >= 0) continuous.removeAt(index)
+                singles.remove(listener)
+                null
+            }.`when`(sdk).removeUpdates(any(TencentLocationListener::class.java))
+        }
+    }
+
+    @Test fun changingCadenceAndPriorityLeavesNoNativeListenerAfterStop() = withSdk { backend, sdk, _ ->
+        val registrations = SdkRegistrations(sdk)
+        val client = TencentLocationClient(MemoryStore(), backend)
+        client.configure("test-key")
+        val recording = RecordingCallback()
+        val watcher = RecordingCallback()
+        val single = mock(TencentBackend.Listener::class.java)
+        client.requestLocationUpdates(
+            TraceletLocationRequest(104, 10_000),
+            recording, Looper.getMainLooper(),
+        )
+        backend.single(Acquisition(100, 1_000), single)
+        client.requestLocationUpdates(
+            TraceletLocationRequest(100, 1_000),
+            watcher, Looper.getMainLooper(),
+        )
+        assertEquals(1, registrations.continuous.size)
+        assertEquals(1_000L, registrations.continuous.single().first.interval)
+        client.removeLocationUpdates(watcher)
+        assertEquals(1, registrations.continuous.size)
+        assertEquals(10_000L, registrations.continuous.single().first.interval)
+        client.removeLocationUpdates(recording)
+        assertTrue(registrations.continuous.isEmpty())
+        assertEquals(1, registrations.singles.size)
+        backend.stop(single)
+        assertTrue(registrations.singles.isEmpty())
+    }
+
+    @Test fun failedNativeReplacementRestoresOneRegistrationThatCanBeStopped() = withSdk { backend, sdk, _ ->
+        val registrations = SdkRegistrations(sdk)
+        val client = TencentLocationClient(MemoryStore(), backend)
+        client.configure("test-key")
+        val callback = RecordingCallback()
+        client.requestLocationUpdates(
+            TraceletLocationRequest(104, 10_000),
+            callback, Looper.getMainLooper(),
+        )
+        registrations.failNextStart = true
+        assertThrows(IllegalStateException::class.java) {
+            client.requestLocationUpdates(
+                TraceletLocationRequest(100, 1_000),
+                callback, Looper.getMainLooper(),
+            )
+        }
+        assertEquals(1, registrations.continuous.size)
+        assertEquals(10_000L, registrations.continuous.single().first.interval)
+        assertFalse(registrations.continuous.single().first.isAllowGPS)
+        client.removeLocationUpdates(callback)
+        assertTrue(registrations.continuous.isEmpty())
+    }
+
+    @Test fun failedUnregisterDoesNotAppendAReplacement() = withSdk { backend, sdk, _ ->
+        val registrations = SdkRegistrations(sdk)
+        backend.initialize("test-key")
+        val listener = mock(TencentBackend.Listener::class.java)
+        backend.start(Acquisition(104, 10_000), listener)
+        registrations.failNextStop = true
+        assertThrows(IllegalStateException::class.java) {
+            backend.start(Acquisition(100, 1_000), listener)
+        }
+        assertEquals(1, registrations.continuous.size)
+        assertEquals(10_000L, registrations.continuous.single().first.interval)
+        backend.stop(listener)
+        assertTrue(registrations.continuous.isEmpty())
     }
 
     @Test fun sdkRegistrationFailureIsPropagatedAndItsListenerIsCleanedUp() = withSdk { backend, sdk, _ ->
