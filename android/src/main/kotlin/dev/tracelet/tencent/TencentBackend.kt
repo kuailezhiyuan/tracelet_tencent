@@ -4,6 +4,7 @@ import android.content.Context
 import android.location.Location
 import android.os.Looper
 import android.util.Log
+import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationPriority
 import com.tencent.map.geolocation.TencentLocation
 import com.tencent.map.geolocation.TencentLocationListener
 import com.tencent.map.geolocation.TencentLocationManager
@@ -11,13 +12,16 @@ import com.tencent.map.geolocation.TencentLocationManagerOptions
 import com.tencent.map.geolocation.TencentLocationRequest
 import java.util.IdentityHashMap
 
-internal data class Acquisition(val priority: Int, val intervalMillis: Long)
+internal data class Acquisition(val priority: Int, val intervalMillis: Long) {
+    val gpsOnly get() = priority == TraceletLocationPriority.PRIORITY_HIGH_ACCURACY
+}
 
 internal interface TencentBackend {
     val initialized: Boolean
     val lockedKey: String?
     fun initialize(apiKey: String)
     fun start(request: Acquisition, listener: Listener)
+    fun changeCallbackInterval(intervalMillis: Long)
     fun single(request: Acquisition, listener: Listener)
     fun stop(listener: Listener)
     fun lastLocation(): Location?
@@ -26,6 +30,7 @@ internal interface TencentBackend {
         fun onLocation(location: Location)
         fun onError(error: Exception)
         fun onAvailability(available: Boolean)
+        fun onGpsStatus(available: Boolean) {}
     }
 }
 
@@ -63,6 +68,10 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
         register(request, listener, single = false)
     }
 
+    override fun changeCallbackInterval(intervalMillis: Long) {
+        checkNotNull(manager).changeCallbackInterval(intervalMillis)
+    }
+
     override fun single(request: Acquisition, listener: TencentBackend.Listener) {
         register(request, listener, single = true)
     }
@@ -75,7 +84,7 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
         }
         val existing = listeners[listener]
         val native = existing ?: createListener(listener)
-        // Tencent 7.6.1.8 appends even the same listener on re-registration;
+        // Tencent 7.6.1.9 appends even the same listener on re-registration;
         // removeUpdates removes only one entry. Unregister before replacing
         // the request so a later stop can fully release acquisition.
         // If removal fails, retain the mapping and do not add another entry.
@@ -105,18 +114,16 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
         }
     }
 
-    private fun toRequest(request: Acquisition): TencentLocationRequest {
-        val high = request.priority == 100
-        return TencentLocationRequest.create()
+    private fun toRequest(request: Acquisition): TencentLocationRequest =
+        TencentLocationRequest.create()
             .setRequestLevel(TencentLocationRequest.REQUEST_LEVEL_GEO)
             .setInterval(request.intervalMillis)
-            .setLocMode(if (high) TencentLocationRequest.HIGH_ACCURACY_MODE else TencentLocationRequest.ONLY_NETWORK_MODE)
-            .setAllowGPS(high)
+            .setLocMode(if (request.gpsOnly) TencentLocationRequest.ONLY_GPS_MODE
+                else TencentLocationRequest.HIGH_ACCURACY_MODE)
             .setAllowBLE(false)
             .setAllowCache(false)
-            .setGpsFirst(high)
+            .setGpsFirst(false)
             .setLocFirstTimeOut(SINGLE_TIMEOUT_MS)
-    }
 
     override fun stop(listener: TencentBackend.Listener) {
         val native = listeners[listener] ?: return
@@ -146,6 +153,14 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
         }
 
         override fun onStatusUpdate(name: String?, status: Int, description: String?) {
+            when {
+                status == TencentLocationListener.STATUS_GPS_AVAILABLE ||
+                    (name == TencentLocationListener.GPS && status == TencentLocationListener.STATUS_ENABLED) ->
+                    listener.onGpsStatus(true)
+                status == TencentLocationListener.STATUS_GPS_UNAVAILABLE ||
+                    (name == TencentLocationListener.GPS && status == TencentLocationListener.STATUS_DISABLED) ->
+                    listener.onGpsStatus(false)
+            }
             if (status == TencentLocationListener.STATUS_LOCATION_SWITCH_OFF ||
                 status == TencentLocationListener.STATUS_DENIED) {
                 Log.w(TAG, "Tencent location unavailable: name=" + name +

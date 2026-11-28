@@ -82,17 +82,23 @@ class NativeTencentBackendTest {
         verify(sdk).requestLocationUpdates(continuousRequest.capture(), continuousListener.capture(), eq(Looper.getMainLooper()))
         verify(sdk).requestSingleFreshLocation(singleRequest.capture(), singleListener.capture(), eq(Looper.getMainLooper()))
         assertNotSame(continuousListener.value, singleListener.value)
-        assertEquals(TencentLocationRequest.HIGH_ACCURACY_MODE, continuousRequest.value.locMode)
+        assertEquals(TencentLocationRequest.ONLY_GPS_MODE, continuousRequest.value.locMode)
+        assertFalse(continuousRequest.value.isGpsFirst)
         assertTrue(continuousRequest.value.isAllowGPS)
-        assertEquals(TencentLocationRequest.ONLY_NETWORK_MODE, singleRequest.value.locMode)
-        assertFalse(singleRequest.value.isAllowGPS)
+        assertEquals(TencentLocationRequest.HIGH_ACCURACY_MODE, singleRequest.value.locMode)
+        assertTrue(singleRequest.value.isAllowGPS)
+        assertFalse(singleRequest.value.isGpsFirst)
         assertFalse(singleRequest.value.isAllowCache)
+        continuousListener.value.onStatusUpdate(TencentLocationListener.GPS, TencentLocationListener.STATUS_GPS_AVAILABLE, null)
+        continuousListener.value.onStatusUpdate(TencentLocationListener.GPS, TencentLocationListener.STATUS_GPS_UNAVAILABLE, null)
+        verify(continuous).onGpsStatus(true)
+        verify(continuous).onGpsStatus(false)
         backend.stop(single)
         verify(sdk).removeUpdates(singleListener.value)
         verify(sdk, never()).removeUpdates(continuousListener.value)
     }
 
-    // Tencent 7.6.1.8 appends registrations (including duplicate listeners),
+    // Tencent 7.6.1.9 appends registrations (including duplicate listeners),
     // and removeUpdates removes only the first matching entry.
     private class SdkRegistrations(sdk: TencentLocationManager) {
         val continuous = mutableListOf<Pair<TencentLocationRequest, TencentLocationListener>>()
@@ -146,6 +152,7 @@ class NativeTencentBackendTest {
         )
         assertEquals(1, registrations.continuous.size)
         assertEquals(1_000L, registrations.continuous.single().first.interval)
+        assertEquals(TencentLocationRequest.ONLY_GPS_MODE, registrations.continuous.single().first.locMode)
         client.removeLocationUpdates(watcher)
         assertEquals(1, registrations.continuous.size)
         assertEquals(10_000L, registrations.continuous.single().first.interval)
@@ -174,7 +181,9 @@ class NativeTencentBackendTest {
         }
         assertEquals(1, registrations.continuous.size)
         assertEquals(10_000L, registrations.continuous.single().first.interval)
-        assertFalse(registrations.continuous.single().first.isAllowGPS)
+        assertEquals(TencentLocationRequest.HIGH_ACCURACY_MODE, registrations.continuous.single().first.locMode)
+        assertTrue(registrations.continuous.single().first.isAllowGPS)
+        assertFalse(registrations.continuous.single().first.isGpsFirst)
         client.removeLocationUpdates(callback)
         assertTrue(registrations.continuous.isEmpty())
     }

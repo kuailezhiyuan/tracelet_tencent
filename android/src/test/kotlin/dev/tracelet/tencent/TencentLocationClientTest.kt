@@ -103,6 +103,24 @@ class TencentLocationClientTest {
         assertEquals(1, backend.stops.size)
     }
 
+    @Test fun changingIntervalWithinFusionDoesNotReplaceTheNativeRequest() {
+        val callback = RecordingCallback()
+        request(callback, priority = 102)
+        request(callback, priority = 104, interval = 10_000)
+        assertEquals(listOf(Acquisition(102, 1_000)), backend.starts)
+        assertEquals(listOf(10_000L), backend.intervalChanges)
+        client.removeLocationUpdates(callback)
+        assertEquals(1, backend.stops.size)
+    }
+
+    @Test fun gpsRecoveryReachesTraceletEvenWhenLocationIsAlreadyAvailable() {
+        val callback = RecordingCallback()
+        request(callback, priority = 104)
+        backend.continuous!!.onGpsStatus(true)
+        drain()
+        assertEquals(listOf(true, true), callback.availability)
+    }
+
     @Test fun perSubscriberCadenceAndDistanceDoNotThrottleOtherSubscribers() {
         val fast = RecordingCallback()
         val slow = RecordingCallback()

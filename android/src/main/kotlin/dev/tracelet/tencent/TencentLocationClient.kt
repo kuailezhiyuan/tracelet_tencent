@@ -42,6 +42,11 @@ internal class TencentLocationClient(
         override fun onAvailability(available: Boolean) {
             subscriptions.values.toList().forEach { it.availability(available) }
         }
+
+        override fun onGpsStatus(available: Boolean) {
+            // Tracelet rechecks the system GPS setting even when fixes are still available.
+            subscriptions.values.toList().forEach { it.availability(available, force = true) }
+        }
     }
 
     fun configure(apiKey: String) = main.call {
@@ -119,10 +124,13 @@ internal class TencentLocationClient(
             wanted.minOf { it.priority },
             wanted.minOf { maxOf(it.intervalMillis, it.minUpdateIntervalMillis) }.coerceAtLeast(MIN_INTERVAL_MS),
         )
-        if (next != activeRequest || force) {
+        val current = activeRequest
+        if (force || current?.gpsOnly != next.gpsOnly) {
             backend.start(next, continuous)
-            activeRequest = next
+        } else if (current.intervalMillis != next.intervalMillis) {
+            backend.changeCallbackInterval(next.intervalMillis)
         }
+        activeRequest = next
     }
 
     override fun getCurrentLocation(
@@ -208,8 +216,8 @@ internal class TencentLocationClient(
         var lastLocation: Location? = null
         private var lastAvailability: Boolean? = null
 
-        fun availability(available: Boolean) {
-            if (!active || lastAvailability == available) return
+        fun availability(available: Boolean, force: Boolean = false) {
+            if (!active || (!force && lastAvailability == available)) return
             lastAvailability = available
             check(handler.post {
                 if (active) callback.onLocationAvailability(available)

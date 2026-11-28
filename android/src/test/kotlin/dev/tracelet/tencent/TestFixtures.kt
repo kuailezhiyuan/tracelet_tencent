@@ -22,6 +22,7 @@ internal class FakeBackend : TencentBackend {
     override var lockedKey: String? = null
     var initializationCount = 0
     val starts = mutableListOf<Acquisition>()
+    val intervalChanges = mutableListOf<Long>()
     val stops = mutableListOf<TencentBackend.Listener>()
     val singleListeners = mutableListOf<TencentBackend.Listener>()
     var continuous: TencentBackend.Listener? = null
@@ -42,6 +43,9 @@ internal class FakeBackend : TencentBackend {
         }
         starts.add(request)
         continuous = listener
+    }
+    override fun changeCallbackInterval(intervalMillis: Long) {
+        intervalChanges.add(intervalMillis)
     }
     override fun single(request: Acquisition, listener: TencentBackend.Listener) {
         check(!failSingle) { "Single registration rejected" }
