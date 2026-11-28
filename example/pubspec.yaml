@@ -1,0 +1,16 @@
+name: tracelet_tencent_example
+description: Foreground location example for the Tracelet Tencent adapter.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: '>=3.10.3 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  tracelet: '>=3.8.10 <3.9.0'
+  tracelet_tencent:
+    path: ../
+dev_dependencies:
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

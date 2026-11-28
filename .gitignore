@@ -1,0 +1,23 @@
+# Local SDKs and verification artifacts
+.local/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+pubspec.lock
+build/
+coverage/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/local.properties
+example/.dart_tool/
+example/.flutter-plugins-dependencies
+example/pubspec.lock
+example/build/
+.idea/
+*.iml
+
+**/local.properties
+**/.gradle/
+**/.kotlin/

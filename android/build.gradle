@@ -1,0 +1,90 @@
+buildscript {
+    def builtInKotlin = project.findProperty('android.builtInKotlin')?.toString()?.toBoolean() ?: false
+    if (!builtInKotlin) {
+        repositories {
+            google()
+            mavenCentral()
+        }
+        dependencies {
+            classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'
+        }
+    }
+}
+
+plugins {
+    id 'com.android.library'
+}
+
+group = 'dev.tracelet.tencent'
+version = '0.1.0'
+
+def builtInKotlin = project.findProperty('android.builtInKotlin')?.toString()?.toBoolean() ?: false
+if (!builtInKotlin) {
+    apply plugin: 'kotlin' + '-android'
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+android {
+    namespace = 'dev.tracelet.tencent'
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 26
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            def robolectricRepository = project.findProperty('robolectricRepository')
+            if (robolectricRepository != null) {
+                systemProperty 'robolectric.dependency.repo.url', robolectricRepository
+            }
+            testLogging {
+                events 'failed', 'skipped'
+                exceptionFormat 'full'
+            }
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    implementation 'com.tencent.map.geolocation:TencentLocationSdk-openplatform:7.6.1.8'
+    implementation 'androidx.core:core-ktx:1.13.1'
+
+    // The host's tracelet_android plugin supplies the runtime SDK. Do not bundle
+    // a second SDK/AAR or require the MemoLanes fork in this adapter.
+    def sdkJar = project.findProperty('traceletSdkJar')
+    if (sdkJar != null) {
+        compileOnly files(sdkJar)
+        testImplementation files(sdkJar)
+    } else {
+        compileOnly 'com.ikolvi:tracelet-sdk:3.8.9'
+        testImplementation('com.ikolvi:tracelet-sdk:' + (project.findProperty('traceletTestSdkVersion') ?: '3.8.10'))
+    }
+
+    // Flutter injects its embedding in host builds. Standalone native tests use
+    // this explicit SDK path instead of checking in Flutter stubs.
+    def flutterSdk = project.findProperty('flutterSdk')
+    if (flutterSdk != null) {
+        compileOnly files(new File(flutterSdk, 'bin/cache/artifacts/engine/android-x64/flutter.jar'))
+        testImplementation files(new File(flutterSdk, 'bin/cache/artifacts/engine/android-x64/flutter.jar'))
+    }
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+    testImplementation 'org.mockito:mockito-core:5.23.0'
+}

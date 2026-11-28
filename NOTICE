@@ -1,0 +1,5 @@
+tracelet_tencent
+Copyright 2026 tracelet_tencent contributors.
+
+This independent adapter uses the public interfaces of Tracelet (Apache-2.0).
+Tencent Location SDK is a separate binary dependency governed by Tencent's terms.
