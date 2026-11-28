@@ -22,7 +22,7 @@ internal interface TencentBackend {
     fun initialize(apiKey: String)
     fun start(request: Acquisition, listener: Listener)
     fun changeCallbackInterval(intervalMillis: Long)
-    fun single(request: Acquisition, listener: Listener)
+    fun single(priority: Int, listener: Listener)
     fun stop(listener: Listener)
     fun lastLocation(): Location?
 
@@ -65,18 +65,18 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
     }
 
     override fun start(request: Acquisition, listener: TencentBackend.Listener) {
-        register(request, listener, single = false)
+        register(toRequest(request.priority).setInterval(request.intervalMillis), listener, single = false)
     }
 
     override fun changeCallbackInterval(intervalMillis: Long) {
         checkNotNull(manager).changeCallbackInterval(intervalMillis)
     }
 
-    override fun single(request: Acquisition, listener: TencentBackend.Listener) {
-        register(request, listener, single = true)
+    override fun single(priority: Int, listener: TencentBackend.Listener) {
+        register(toRequest(priority), listener, single = true)
     }
 
-    private fun register(request: Acquisition, listener: TencentBackend.Listener, single: Boolean) {
+    private fun register(request: TencentLocationRequest, listener: TencentBackend.Listener, single: Boolean) {
         val sdk = checkNotNull(manager) { "Tencent SDK has not been initialized" }
         // Detect another component changing the SDK's process-wide coordinate mode.
         check(sdk.coordinateType == TencentLocationManager.COORDINATE_TYPE_WGS84) {
@@ -92,9 +92,9 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
         listeners[listener] = native
         try {
             val ret = if (single) {
-                sdk.requestSingleFreshLocation(toRequest(request), native, Looper.getMainLooper())
+                sdk.requestSingleFreshLocation(request, native, Looper.getMainLooper())
             } else {
-                sdk.requestLocationUpdates(toRequest(request), native, Looper.getMainLooper())
+                sdk.requestLocationUpdates(request, native, Looper.getMainLooper())
             }
             if (ret != 0) {
                 if (ret == 1) throw SecurityException("Tencent location request denied (native code 1)")
@@ -114,16 +114,13 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
         }
     }
 
-    private fun toRequest(request: Acquisition): TencentLocationRequest =
+    private fun toRequest(priority: Int): TencentLocationRequest =
         TencentLocationRequest.create()
             .setRequestLevel(TencentLocationRequest.REQUEST_LEVEL_GEO)
-            .setInterval(request.intervalMillis)
-            .setLocMode(if (request.gpsOnly) TencentLocationRequest.ONLY_GPS_MODE
+            .setLocMode(if (priority == TraceletLocationPriority.PRIORITY_HIGH_ACCURACY) TencentLocationRequest.ONLY_GPS_MODE
                 else TencentLocationRequest.HIGH_ACCURACY_MODE)
             .setAllowBLE(false)
-            .setAllowCache(false)
             .setGpsFirst(false)
-            .setLocFirstTimeOut(SINGLE_TIMEOUT_MS)
 
     override fun stop(listener: TencentBackend.Listener) {
         val native = listeners[listener] ?: return
@@ -145,7 +142,7 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
             val location = try {
                 TencentLocationMapper.toAndroid(fix)
             } catch (error: Exception) {
-                Log.e(TAG, "Could not convert Tencent location callback", error)
+                // The client owns asynchronous error reporting and delivery.
                 listener.onError(error)
                 return
             }
@@ -171,7 +168,6 @@ internal class NativeTencentBackend(private val context: Context) : TencentBacke
     }
 
     companion object {
-        const val SINGLE_TIMEOUT_MS = 15_000L
         private const val TAG = "TraceletTencent"
     }
 }

@@ -72,12 +72,12 @@ Keep Tracelet's Flutter platform packages on the same revision when using Git ov
 
 ## Acquisition behavior
 
-- Continuous recording and watchers share one Tencent continuous request. The most accurate requested priority and fastest required cadence determine native acquisition. Each Tracelet callback keeps independent time/distance gates.
-- Removing one callback never stops another. Replacing a request is transactional; registration failures attempt to restore the prior request.
-- Single requests use **separate listeners**, with cancellation, a 15-second timeout and late-callback suppression. Completing a single request cannot unregister the continuous listener.
-- Cached locations retain their timestamps. Tencent elapsed time is milliseconds; the mapper reconciles it with the original fix time so a newly created cache object does not appear fresh.
-- Invalid coordinates/accuracy and non-WGS84 results are rejected. GNSS speed, including a measured zero, is retained. Network default zero speed is left unavailable rather than marked measured. SDK-reported mock status and source metadata are preserved.
-- High accuracy uses Tencent GPS-only mode. Balanced and low power use GPS/network fusion without waiting for GPS first. The same mapping applies to continuous and single requests. Continuous cadence is at least 1 second. The adapter updates cadence in place when the mode stays the same and replaces the native request when the mode changes.
+- Continuous recording and watchers share one Tencent continuous request. The most accurate requested priority and fastest required cadence determine native acquisition. Every active callback receives SDK fixes without adapter-level time, distance or duplicate filtering. `minUpdateIntervalMillis` and `minUpdateDistanceMeters` are not emulated; filtering belongs to Tracelet.
+- Removing one callback never stops another. Updating a callback preserves queued fixes. Replacing a request is transactional; registration failures attempt to restore the prior request.
+- Single requests use **separate listeners**, with cancellation and late-callback suppression. The adapter adds no timeout timer or first-fix timeout override; completion follows SDK results/errors or caller cancellation. Tencent 7.6.1.9 itself defaults the first-fix timeout to 15 seconds; removing the adapter timer does not disable the SDK timeout. Single requests keep the SDK default interval because Tracelet supplies only a priority. Completing a single request cannot unregister the continuous listener.
+- Cached locations retain their timestamps. Tencent elapsed time is milliseconds; the mapper only converts it to Android nanoseconds, without reconciling clocks or synthesizing missing timestamps. Freshness decisions belong to Tracelet.
+- Non-WGS84 results are rejected to preserve the coordinate contract. Location quality is left to Tracelet. GNSS speed, including a measured zero, is retained. Network default zero speed is left unavailable rather than marked measured. SDK-reported mock status and source metadata are preserved.
+- High accuracy uses Tencent GPS-only mode. Balanced and low power use GPS/network fusion without waiting for GPS first. The same mapping applies to continuous and single requests. The requested interval is passed to Tencent without an adapter-imposed floor. The adapter updates cadence in place when the mode stays the same and replaces the native request when the mode changes.
 - **Passive requests are explicitly unsupported.** Do not select Tracelet `veryLow`/`passive` accuracy with this adapter. Batched delivery is unavailable; a nonzero `maxUpdateDelayMillis` emits a warning and fixes are delivered without batching.
 - SDK errors are logged with operation context and stack traces. Synchronous registration failures propagate. The existing one-shot API has no failure callback, so asynchronous one-shot errors are logged and complete with `null`.
 - Tencent SDK configuration is process-wide. Avoid another Tencent consumer changing coordinates or acquisition settings while this adapter records.
@@ -98,7 +98,7 @@ cd android
 ./gradlew testDebugUnitTest -PflutterSdk=/absolute/path/to/flutter
 ```
 
-Native tests use a fake acquisition backend and Robolectric: startup injection, delegated services, persistence/recovery, concurrent subscriptions, failed replacements, cancellation, timeout, timestamp/source/mock mapping and worker-thread dispatch. They do not prove real Tencent authorization, device positioning or OEM background survival. Validate those on a real Android device with the application's key.
+Native tests use a fake acquisition backend and Robolectric: startup injection, delegated services, persistence/recovery, concurrent subscriptions, failed replacements, cancellation, SDK error completion, jittered callback delivery, timestamp/source/mock mapping and worker-thread dispatch. They do not prove real Tencent authorization, device positioning or OEM background survival. Validate those on a real Android device with the application's key.
 
 For a locally built host SDK, native compatibility checks accept `-PtraceletSdkJar=/absolute/path/to/classes.jar`. This is a verification override, not a runtime dependency change.
 

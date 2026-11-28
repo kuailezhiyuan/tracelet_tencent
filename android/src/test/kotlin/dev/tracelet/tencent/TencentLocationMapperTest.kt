@@ -31,7 +31,7 @@ class TencentLocationMapperTest {
     }
 
     @Test fun gnssCoordinatesUnitsAndTimeArePreserved() {
-        val fix = TencentLocationMapper.toAndroid(source(), elapsed, now)
+        val fix = TencentLocationMapper.toAndroid(source())
         assertEquals("gps", fix.provider)
         assertEquals(30.0, fix.latitude, 0.0)
         assertEquals(120.0, fix.longitude, 0.0)
@@ -46,7 +46,7 @@ class TencentLocationMapperTest {
     @Test fun measuredGnssZeroSpeedRemainsAValidMeasurement() {
         val source = source()
         whenever(source.speed).thenReturn(0f)
-        val fix = TencentLocationMapper.toAndroid(source, elapsed, now)
+        val fix = TencentLocationMapper.toAndroid(source)
         assertTrue(fix.hasSpeed())
         assertEquals(0f, fix.speed)
     }
@@ -56,36 +56,36 @@ class TencentLocationMapperTest {
         whenever(source.provider).thenReturn(TencentLocation.NETWORK_PROVIDER)
         whenever(source.sourceProvider).thenReturn(TencentLocation.WIFI_PROVIDER)
         whenever(source.speed).thenReturn(0f)
-        val fix = TencentLocationMapper.toAndroid(source, elapsed, now)
+        val fix = TencentLocationMapper.toAndroid(source)
         assertEquals("network", fix.provider)
         assertFalse(fix.hasSpeed())
         assertFalse(fix.hasBearing())
         assertFalse(fix.hasAltitude())
     }
 
-    @Test fun cachedSdkObjectDoesNotMakeAnOldFixFresh() {
+    @Test fun cachedFixKeepsBothOriginalSdkTimestamps() {
         val source = source()
         whenever(source.provider).thenReturn(TencentLocation.CACHE_PROVIDER)
         whenever(source.elapsedRealtime).thenReturn(elapsed)
         whenever(source.time).thenReturn(now - 12_000)
-        val fix = TencentLocationMapper.toAndroid(source, elapsed, now)
-        assertEquals((elapsed - 12_000) * 1_000_000, fix.elapsedRealtimeNanos)
+        val fix = TencentLocationMapper.toAndroid(source)
+        assertEquals(elapsed * 1_000_000, fix.elapsedRealtimeNanos)
         assertEquals(now - 12_000, fix.time)
         assertTrue(fix.extras!!.getBoolean("tencent_cached"))
         assertFalse(fix.hasSpeed())
     }
 
-    @Test fun missingMonotonicTimeUsesFixAgeInsteadOfCallbackTime() {
+    @Test fun missingMonotonicTimeIsNotSynthesized() {
         val source = source()
         whenever(source.elapsedRealtime).thenReturn(0L)
-        val fix = TencentLocationMapper.toAndroid(source, elapsed, now)
-        assertEquals((elapsed - 1_000) * 1_000_000, fix.elapsedRealtimeNanos)
+        val fix = TencentLocationMapper.toAndroid(source)
+        assertEquals(0L, fix.elapsedRealtimeNanos)
     }
 
     @Test fun sdkReportedMockFlagSurvivesConversion() {
         val source = source()
         whenever(source.isMockGps).thenReturn(1)
-        val fix = TencentLocationMapper.toAndroid(source, elapsed, now)
+        val fix = TencentLocationMapper.toAndroid(source)
         assertTrue(LocationCompat.isMock(fix))
         assertFalse(fix.hasSpeed())
         assertEquals(1, fix.extras!!.getInt("tencent_mock_gps"))
@@ -95,28 +95,19 @@ class TencentLocationMapperTest {
         val source = source()
         whenever(source.coordinateType).thenReturn(1)
         assertThrows(IllegalArgumentException::class.java) {
-            TencentLocationMapper.toAndroid(source, elapsed, now)
+            TencentLocationMapper.toAndroid(source)
         }
     }
 
-    @Test fun invalidCoordinatesAndAccuracyAreRejected() {
+    @Test fun qualityAndTimestampDecisionsAreLeftToTracelet() {
         val source = source()
         whenever(source.latitude).thenReturn(Double.NaN)
-        assertThrows(IllegalArgumentException::class.java) {
-            TencentLocationMapper.toAndroid(source, elapsed, now)
-        }
-        whenever(source.latitude).thenReturn(30.0)
         whenever(source.accuracy).thenReturn(0f)
-        assertThrows(IllegalArgumentException::class.java) {
-            TencentLocationMapper.toAndroid(source, elapsed, now)
-        }
-    }
-
-    @Test fun cacheFromBeforeBootIsNotRepresentedAsFreshMonotonicData() {
-        val source = source()
         whenever(source.time).thenReturn(now - elapsed - 1_000)
-        assertThrows(IllegalArgumentException::class.java) {
-            TencentLocationMapper.toAndroid(source, elapsed, now)
-        }
+        val fix = TencentLocationMapper.toAndroid(source)
+        assertTrue(fix.latitude.isNaN())
+        assertEquals(0f, fix.accuracy)
+        assertEquals(now - elapsed - 1_000, fix.time)
+        assertEquals((elapsed - 1_000) * 1_000_000, fix.elapsedRealtimeNanos)
     }
 }

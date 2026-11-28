@@ -121,7 +121,7 @@ class TencentLocationClientTest {
         assertEquals(listOf(true, true), callback.availability)
     }
 
-    @Test fun perSubscriberCadenceAndDistanceDoNotThrottleOtherSubscribers() {
+    @Test fun allSubscribersReceiveSdkFixesWithoutTimeOrDistanceFiltering() {
         val fast = RecordingCallback()
         val slow = RecordingCallback()
         request(fast)
@@ -131,20 +131,24 @@ class TencentLocationClientTest {
         }
         drain()
         assertEquals(3, fast.locations.size)
-        assertEquals(2, slow.locations.size)
+        assertEquals(3, slow.locations.size)
     }
 
-    @Test fun replacingCallbackDropsAlreadyQueuedDeliveryAndRetainsOneSubscription() {
+    @Test fun replacingCallbackPreservesAlreadyQueuedDeliveryAndRetainsOneSubscription() {
         val callback = RecordingCallback()
         request(callback)
         backend.continuous!!.onLocation(fix())
         request(callback, priority = 104, interval = 10_000)
         drain()
-        assertTrue(callback.locations.isEmpty())
+        assertEquals(1, callback.locations.size)
         assertEquals(1, client.status(true)["continuousSubscriptions"])
         backend.continuous!!.onLocation(fix(11_000))
         drain()
-        assertEquals(1, callback.locations.size)
+        assertEquals(2, callback.locations.size)
+        backend.continuous!!.onLocation(fix(21_000))
+        client.removeLocationUpdates(callback)
+        drain()
+        assertEquals(2, callback.locations.size)
     }
 
     @Test fun failedReplacementRestoresThePreviousSubscription() {
@@ -209,17 +213,45 @@ class TencentLocationClientTest {
         assertTrue(backend.singleListeners.isEmpty())
     }
 
-    @Test fun timeoutCompletesExactlyOnceAndCleansUp() {
+    @Test fun singleWaitsForSdkResultWithoutAnAdapterTimeout() {
         val results = mutableListOf<Location?>()
         client.getCurrentLocation(100, null) { results.add(it) }
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(15_000))
+        backend.singleListeners.single().onAvailability(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        assertTrue(results.isEmpty())
+        assertTrue(backend.stops.isEmpty())
+        backend.singleListeners.single().onLocation(fix())
+        backend.singleListeners.single().onLocation(fix(2_000))
+        drain()
+        assertEquals(1, results.size)
+        assertNotNull(results.single())
+        assertEquals(1, backend.stops.size)
+    }
+
+    @Test fun sdkSingleErrorCompletesExactlyOnceAndCleansUp() {
+        val results = mutableListOf<Location?>()
+        client.getCurrentLocation(100, null) { results.add(it) }
+        backend.singleListeners.single().onError(IllegalStateException("SDK timeout"))
         backend.singleListeners.single().onLocation(fix())
         drain()
         assertEquals(listOf<Location?>(null), results)
         assertEquals(1, backend.stops.size)
     }
 
-    @Test fun failedSingleRegistrationHasNoPendingTimeout() {
+    @Test fun jitterDuplicateAndOutOfOrderFixesAreLeftToTracelet() {
+        for (interval in listOf(1_000L, 10_000L)) {
+            val callback = RecordingCallback()
+            request(callback, interval = interval, distance = 100f)
+            val times = listOf(1_000L, 1_000L + interval - 1, 1_000L + interval,
+                1_000L + interval, 999L)
+            times.forEach { backend.continuous!!.onLocation(fix(it)) }
+            drain()
+            assertEquals(times.size, callback.locations.size)
+            client.removeLocationUpdates(callback)
+        }
+    }
+
+    @Test fun failedSingleRegistrationLeavesNoPendingRequest() {
         backend.failSingle = true
         assertThrows(IllegalStateException::class.java) {
             client.getCurrentLocation(100, null) { fail("Failed request delivered") }

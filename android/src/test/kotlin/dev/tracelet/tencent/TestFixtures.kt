@@ -47,7 +47,7 @@ internal class FakeBackend : TencentBackend {
     override fun changeCallbackInterval(intervalMillis: Long) {
         intervalChanges.add(intervalMillis)
     }
-    override fun single(request: Acquisition, listener: TencentBackend.Listener) {
+    override fun single(priority: Int, listener: TencentBackend.Listener) {
         check(!failSingle) { "Single registration rejected" }
         singleListeners.add(listener)
     }

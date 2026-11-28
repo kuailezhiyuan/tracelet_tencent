@@ -7,12 +7,14 @@ import android.util.Log
 import com.ikolvi.tracelet.sdk.wrapper.TraceletCancellationToken
 import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationCallback
 import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationClient
+import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationPriority
 import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationRequest
 import java.util.IdentityHashMap
 
 /**
  * A process-wide broker. Tencent owns one continuous SDK request; each Tracelet
- * callback still has its own delivery cadence, distance gate and cancellation.
+ * callback retains its own lifecycle and cancellation. Fixes are forwarded without
+ * adapter-level filtering; Tracelet owns recording policy.
  * All mutable state and SDK calls are confined to the Android main thread.
  */
 internal class TencentLocationClient(
@@ -80,20 +82,26 @@ internal class TencentLocationClient(
         callback: TraceletLocationCallback,
         looper: Looper,
     ) = main.call {
-        validate(request)
+        validatePriority(request.priority)
         ensureInitialized()
         if (request.maxUpdateDelayMillis > 0) {
             Log.w(TAG, "Tencent does not support Tracelet batching; delivering fixes without batching")
         }
         val previous = subscriptions[callback]
-        val replacement = Subscription(request, callback, Handler(looper)).apply {
-            lastLocation = previous?.lastLocation?.let(::Location)
-        }
+        // Keep the subscription alive across configuration changes so fixes
+        // already queued for this callback are still delivered.
+        val previousRequest = previous?.request
+        val replacement = previous ?: Subscription(request, callback, Handler(looper))
+        replacement.request = request
         subscriptions[callback] = replacement
         try {
             reconcile()
         } catch (error: Exception) {
-            if (previous == null) subscriptions.remove(callback) else subscriptions[callback] = previous
+            if (previous == null) {
+                subscriptions.remove(callback)
+            } else {
+                previousRequest?.let { previous.request = it }
+            }
             try {
                 reconcile(force = true)
             } catch (rollbackError: Exception) {
@@ -102,7 +110,7 @@ internal class TencentLocationClient(
             }
             throw error
         }
-        previous?.active = false
+        if (previous != null) replacement.handler = Handler(looper)
         replacement.active = true
         replacement.availability(true)
     }
@@ -122,7 +130,7 @@ internal class TencentLocationClient(
         }
         val next = Acquisition(
             wanted.minOf { it.priority },
-            wanted.minOf { maxOf(it.intervalMillis, it.minUpdateIntervalMillis) }.coerceAtLeast(MIN_INTERVAL_MS),
+            wanted.minOf { it.intervalMillis },
         )
         val current = activeRequest
         if (force || current?.gpsOnly != next.gpsOnly) {
@@ -153,14 +161,10 @@ internal class TencentLocationClient(
             return@call
         }
         try {
-            check(main.handler.postDelayed(single.timeout, NativeTencentBackend.SINGLE_TIMEOUT_MS)) {
-                "Could not schedule Tencent single-location timeout"
-            }
-            backend.single(Acquisition(priority, MIN_INTERVAL_MS), single.listener)
+            backend.single(priority, single.listener)
         } catch (error: Exception) {
             single.completed = true
             singles.remove(single)
-            main.handler.removeCallbacks(single.timeout)
             throw error
         }
     }
@@ -185,7 +189,6 @@ internal class TencentLocationClient(
         if (single.completed) return
         single.completed = true
         singles.remove(single)
-        main.handler.removeCallbacks(single.timeout)
         try {
             backend.stop(single.listener)
         } catch (error: Exception) {
@@ -208,12 +211,11 @@ internal class TencentLocationClient(
     }
 
     private inner class Subscription(
-        val request: TraceletLocationRequest,
+        var request: TraceletLocationRequest,
         val callback: TraceletLocationCallback,
-        val handler: Handler,
+        var handler: Handler,
     ) {
-        var active = false
-        var lastLocation: Location? = null
+        @Volatile var active = false
         private var lastAvailability: Boolean? = null
 
         fun availability(available: Boolean, force: Boolean = false) {
@@ -226,15 +228,6 @@ internal class TencentLocationClient(
 
         fun accept(location: Location) {
             if (!active) return
-            val previous = lastLocation
-            if (previous != null) {
-                val deltaNanos = location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos
-                if (deltaNanos <= 0 ||
-                    deltaNanos / 1_000_000L < request.minUpdateIntervalMillis ||
-                    (request.minUpdateDistanceMeters > 0 &&
-                        previous.distanceTo(location) < request.minUpdateDistanceMeters)) return
-            }
-            lastLocation = Location(location)
             val result = Location(location)
             check(handler.post {
                 if (active) callback.onLocationResult(listOf(result))
@@ -247,31 +240,16 @@ internal class TencentLocationClient(
         val onSuccess: (Location?) -> Unit,
     ) {
         var completed = false
-        val timeout = Runnable {
-            Log.e(TAG, "Tencent single-location request timed out",
-                IllegalStateException("No location within " + NativeTencentBackend.SINGLE_TIMEOUT_MS + "ms"))
-            finish(this, null)
-        }
         val listener = object : TencentBackend.Listener {
             override fun onLocation(location: Location) { finish(this@Single, location) }
             override fun onError(error: Exception) {
                 Log.e(TAG, "Tencent single-location request failed", error)
                 finish(this@Single, null)
             }
-            override fun onAvailability(available: Boolean) {
-                if (!available) onError(IllegalStateException("Tencent single-location provider unavailable"))
-            }
+            // Availability is advisory. Only an SDK result/error or explicit
+            // cancellation completes the request.
+            override fun onAvailability(available: Boolean) = Unit
         }
-    }
-
-    private fun validate(request: TraceletLocationRequest) {
-        validatePriority(request.priority)
-        require(request.intervalMillis > 0) { "Location interval must be positive" }
-        require(request.minUpdateIntervalMillis >= 0) { "Minimum location interval must not be negative" }
-        require(request.minUpdateDistanceMeters.isFinite() && request.minUpdateDistanceMeters >= 0) {
-            "Minimum location distance must be finite and non-negative"
-        }
-        require(request.maxUpdateDelayMillis >= 0) { "Maximum update delay must not be negative" }
     }
 
     private fun validatePriority(priority: Int) {
@@ -282,7 +260,10 @@ internal class TencentLocationClient(
 
     companion object {
         private const val TAG = "TraceletTencent"
-        private const val MIN_INTERVAL_MS = 1_000L
-        private val SUPPORTED_PRIORITIES = setOf(100, 102, 104)
+        private val SUPPORTED_PRIORITIES = setOf(
+            TraceletLocationPriority.PRIORITY_HIGH_ACCURACY,
+            TraceletLocationPriority.PRIORITY_BALANCED_POWER_ACCURACY,
+            TraceletLocationPriority.PRIORITY_LOW_POWER,
+        )
     }
 }

@@ -2,45 +2,15 @@ package dev.tracelet.tencent
 
 import android.location.Location
 import android.os.Bundle
-import android.os.SystemClock
-import android.util.Log
 import androidx.core.location.LocationCompat
 import com.tencent.map.geolocation.TencentLocation
 import com.tencent.map.geolocation.TencentLocationManager
 
 internal object TencentLocationMapper {
-    fun toAndroid(
-        fix: TencentLocation,
-        nowElapsedMs: Long = SystemClock.elapsedRealtime(),
-        nowWallMs: Long = System.currentTimeMillis(),
-    ): Location {
+    fun toAndroid(fix: TencentLocation): Location {
         require(fix.coordinateType == TencentLocationManager.COORDINATE_TYPE_WGS84) {
             "Tencent returned a non-WGS84 location"
         }
-        require(fix.latitude.isFinite() && fix.latitude in -90.0..90.0 &&
-            fix.longitude.isFinite() && fix.longitude in -180.0..180.0) {
-            "Tencent returned invalid coordinates"
-        }
-        require(fix.accuracy.isFinite() && fix.accuracy > 0) {
-            "Tencent returned invalid horizontal accuracy"
-        }
-        require(fix.time > 0 && fix.time <= nowWallMs + 60_000L) {
-            "Tencent returned an invalid location timestamp"
-        }
-
-        // Tencent's elapsedRealtime is milliseconds, and can describe creation
-        // of a cached SDK object. Reconcile it with the original fix timestamp
-        // rather than making old cached coordinates look newly measured.
-        val wallAgeMs = (nowWallMs - fix.time).coerceAtLeast(0)
-        val sdkElapsedMs = fix.elapsedRealtime
-        val sdkAgeMs = if (sdkElapsedMs in 1..nowElapsedMs) nowElapsedMs - sdkElapsedMs else null
-        val ageMs = maxOf(wallAgeMs, sdkAgeMs ?: 0L)
-        require(ageMs <= nowElapsedMs) { "Tencent location predates this device boot" }
-        if (sdkAgeMs == null || wallAgeMs > sdkAgeMs + 1_000L) {
-            Log.w(TAG, "Reconciled Tencent fix age with its wall timestamp; cached=" +
-                (fix.provider == TencentLocation.CACHE_PROVIDER))
-        }
-
         val rawProvider = fix.provider ?: "unknown"
         val source = fix.sourceProvider ?: rawProvider
         val isMock = fix.isMockGps > 0 || rawProvider == TencentLocation.FAKE
@@ -58,7 +28,8 @@ internal object TencentLocationMapper {
             longitude = fix.longitude
             accuracy = fix.accuracy
             time = fix.time
-            elapsedRealtimeNanos = (nowElapsedMs - ageMs) * 1_000_000L
+            // Tencent reports elapsed realtime in milliseconds; Android uses nanoseconds.
+            elapsedRealtimeNanos = fix.elapsedRealtime * 1_000_000L
             // Network SDK results use zero for unavailable speed/altitude.
             // Only GNSS results provide evidence to set Android's has* flags.
             if (gnss) {
@@ -76,7 +47,6 @@ internal object TencentLocationMapper {
         }
     }
 
-    private const val TAG = "TraceletTencent"
     private val GNSS = setOf(
         TencentLocation.GPS_PROVIDER, TencentLocation.BEIDOU_PROVIDER, TencentLocation.RTK_PROVIDER,
     )

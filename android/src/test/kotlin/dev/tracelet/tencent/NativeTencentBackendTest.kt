@@ -74,7 +74,7 @@ class NativeTencentBackendTest {
         val continuous = mock(TencentBackend.Listener::class.java)
         val single = mock(TencentBackend.Listener::class.java)
         backend.start(Acquisition(100, 1_000), continuous)
-        backend.single(Acquisition(104, 1_000), single)
+        backend.single(104, single)
         val continuousRequest = ArgumentCaptor.forClass(TencentLocationRequest::class.java)
         val singleRequest = ArgumentCaptor.forClass(TencentLocationRequest::class.java)
         val continuousListener = ArgumentCaptor.forClass(TencentLocationListener::class.java)
@@ -89,6 +89,9 @@ class NativeTencentBackendTest {
         assertTrue(singleRequest.value.isAllowGPS)
         assertFalse(singleRequest.value.isGpsFirst)
         assertFalse(singleRequest.value.isAllowCache)
+        // Single requests have no caller-supplied cadence; keep the SDK default.
+        assertEquals(TencentLocationRequest.create().interval, singleRequest.value.interval)
+        assertEquals(1_000L, continuousRequest.value.interval)
         continuousListener.value.onStatusUpdate(TencentLocationListener.GPS, TencentLocationListener.STATUS_GPS_AVAILABLE, null)
         continuousListener.value.onStatusUpdate(TencentLocationListener.GPS, TencentLocationListener.STATUS_GPS_UNAVAILABLE, null)
         verify(continuous).onGpsStatus(true)
@@ -145,7 +148,7 @@ class NativeTencentBackendTest {
             TraceletLocationRequest(104, 10_000),
             recording, Looper.getMainLooper(),
         )
-        backend.single(Acquisition(100, 1_000), single)
+        backend.single(100, single)
         client.requestLocationUpdates(
             TraceletLocationRequest(100, 1_000),
             watcher, Looper.getMainLooper(),
