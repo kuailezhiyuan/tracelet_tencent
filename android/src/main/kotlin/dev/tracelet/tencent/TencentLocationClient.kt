@@ -4,6 +4,7 @@ import android.location.Location
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.ikolvi.tracelet.sdk.wrapper.StationaryLocationIntervalProvider
 import com.ikolvi.tracelet.sdk.wrapper.TraceletCancellationToken
 import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationCallback
 import com.ikolvi.tracelet.sdk.wrapper.TraceletLocationClient
@@ -21,7 +22,9 @@ internal class TencentLocationClient(
     private val store: ConfigurationStore,
     private val backend: TencentBackend,
     private val main: MainThread = MainThread(),
-) : TraceletLocationClient {
+) : TraceletLocationClient, StationaryLocationIntervalProvider {
+    override val stationaryContinuousIntervalMillis: Long get() = 10_000L
+
     private val subscriptions = IdentityHashMap<TraceletLocationCallback, Subscription>()
     private val singles = mutableSetOf<Single>()
     private var activeRequest: Acquisition? = null

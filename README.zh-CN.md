@@ -6,14 +6,7 @@ Tracelet 的独立 Android 腾讯定位适配插件。App 添加依赖后，插�
 
 ## 接入
 
-```yaml
-dependencies:
-  tracelet: '>=3.8.10 <3.9.0'
-  tracelet_tencent:
-    git:
-      url: https://github.com/kuailezhiyuan/tracelet_tencent.git
-      ref: main # 正式使用时建议固定 commit。
-```
+使用[示例](example/pubspec.yaml)锁定的 MemoLanes Tracelet fork 版本。它的 Android AAR 提供 `StationaryLocationIntervalProvider`，适配器用它在静止持续录制时请求 10 秒定位间隔。AAR 由宿主的 `tracelet_android` 提供。
 
 在腾讯位置服务控制台申请 Android 定位 Key，并配置应用与签名限制。同意流程由 App 完成，本插件在 SDK 初始化时固定设置同意标记为 true：
 
@@ -57,11 +50,7 @@ Tracelet 当前自带启动 provider 的顺序为 100，本插件先注册。注
 
 Tracelet 会缓存已取得的客户端，后调用 `setProvider()` 不会替换这些已有对象。因此，App 的其他启动组件不能早于本插件使用 Tracelet，也不能随后覆盖 provider。
 
-## Fork 与预编译 AAR
-
-实际运行的 SDK 必须通过 `TraceletServices` 获取客户端。旧 fork 如果仍强制使用自定义系统客户端，例如持久化的 `useLocationManager=true`，会绕过注入。需要关闭／移除该选项，或更新 fork 的原生 SDK 制品。
-
-仅切换 Flutter Git 依赖，不会替换插件里固定引用的预编译 AAR。回滚 SDK 源码后，还应构建并发布对应 AAR。本仓库不会替换宿主的 SDK 制品，也不会修改宿主已有配置。使用 Git override 时，Tracelet 各平台 Flutter 包应固定到同一版本。编译器也必须支持宿主 SDK 的 Kotlin 元数据：上游 SDK 3.8.10 和 MemoLanes fork 使用 Kotlin 2.4 元数据。采用 KGP 2.4.21 并设置 android.builtInKotlin=false，或使用能读取 Kotlin 2.4 元数据的内置编译器；AGP 9.5 默认内置的 Kotlin 2.2 不满足要求。
+Tracelet 的 Flutter 包和 Android AAR 须来自同一发布版。使用 Kotlin Gradle Plugin 2.4.21 并设置 `android.builtInKotlin=false`，也可使用支持 Kotlin 2.4 元数据的内置编译器。
 
 ## 行为与限制
 
@@ -79,8 +68,6 @@ Tracelet 会缓存已取得的客户端，后调用 `setProvider()` 不会替换
 
 ## 验证
 
-Flutter 接口测试覆盖参数传递、错误传播和不支持平台。原生测试用假定位后端及 Robolectric 验证注入、委托、冷启动配置、并发订阅、失败恢复、取消、SDK 错误结束、抖动回调转发及位置字段转换。
-
-示例 App 不包含可用 Key。真实鉴权、定位质量、锁屏和厂商后台行为需要使用 App 的 Key 在真机验证。运行命令见英文 README。
+在 Prop 的 Android 构建中验证适配器，真机使用 App 自己的 Key。需要单独跑原生测试时，传入同一份 Tracelet AAR 的 `-PtraceletSdkJar=/absolute/path/to/classes.jar`，并设置 `-PflutterSdk=/absolute/path/to/flutter`。
 
 适配代码采用 Apache-2.0；腾讯二进制 SDK 遵循腾讯自身条款。参考了 [腾讯 Flutter 插件的公开 API 用法](https://github.com/kuailezhiyuan/tencent_location_flutter_plugin)。

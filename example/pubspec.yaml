@@ -7,9 +7,19 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  tracelet: '>=3.8.10 <3.9.0'
+  tracelet:
+    git:
+      url: https://github.com/kuailezhiyuan/Tracelet.git
+      ref: v3.8.10-memolanes-760e69fa
+      path: packages/tracelet
   tracelet_tencent:
     path: ../
+dependency_overrides:
+  tracelet_android:
+    git:
+      url: https://github.com/kuailezhiyuan/Tracelet.git
+      ref: v3.8.10-memolanes-760e69fa
+      path: packages/tracelet_android
 dev_dependencies:
   flutter_lints: ^6.0.0
 flutter:

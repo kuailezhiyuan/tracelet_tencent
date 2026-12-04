@@ -6,16 +6,7 @@ An independent Tencent location adapter for **Tracelet on Android**. The app add
 
 ## Install
 
-```yaml
-dependencies:
-  tracelet: '>=3.8.10 <3.9.0'
-  tracelet_tencent:
-    git:
-      url: https://github.com/kuailezhiyuan/tracelet_tencent.git
-      ref: main # Pin a commit in production.
-```
-
-The plugin depends on `tracelet_android`, so the app supplies one runtime Tracelet SDK. This adapter compiles against the upstream native SDK 3.8.9 and bundles **TencentLocationSdk-openplatform 7.6.1.9**, not another Tracelet AAR.
+Use the MemoLanes Tracelet fork release pinned in the [example](example/pubspec.yaml). Its Android AAR provides `StationaryLocationIntervalProvider`, which the adapter uses to request a 10-second interval during stationary continuous recording. The host's `tracelet_android` supplies the AAR.
 
 Current scope: Android API 26+, Java 17, compile SDK 36. The standalone verification build uses AGP 9.5.1 / Kotlin 2.4.21. iOS is not implemented: Tracelet iOS currently creates `CLLocationManager` directly and has no equivalent public provider-injection API. Calls to this plugin on iOS, web or desktop throw `UnsupportedError`.
 
@@ -62,13 +53,7 @@ Registration happens on **every app-process start**, including a background star
 
 Tracelet caches location clients. Replacing the global provider after an engine has acquired a client does not replace that existing client. Other custom startup components must not initialize Tracelet before this adapter, and must not replace the provider afterward.
 
-### Forks and prebuilt SDKs
-
-A host must actually obtain clients through `TraceletServices`. A fork that forces a different client (for example, a persisted `useLocationManager=true` option) can bypass provider injection. Disable/remove that option or update the fork's native artifact.
-
-In particular, overriding Flutter packages from a Git branch does not replace a prebuilt SDK AAR that the fork still pins. Rebuild/publish the corresponding native artifact when changing native SDK behavior. This repository does not replace the host's SDK dependency or edit its persisted configuration.
-
-Keep Tracelet's Flutter platform packages on the same revision when using Git overrides. The Kotlin compiler must also support the host SDK's metadata version: the upstream SDK 3.8.10 and the MemoLanes fork use Kotlin 2.4 metadata. Use KGP 2.4.21 with android.builtInKotlin=false, or a built-in compiler capable of reading Kotlin 2.4 metadata. AGP 9.5's default built-in compiler is Kotlin 2.2.
+The Tracelet Flutter packages and Android AAR must come from the same release. Use Kotlin Gradle Plugin 2.4.21 with `android.builtInKotlin=false`, or a built-in Kotlin compiler that supports Kotlin 2.4 metadata.
 
 ## Acquisition behavior
 
@@ -88,19 +73,7 @@ The plugin does not start a second foreground service. Configure Tracelet's fore
 
 The `example/` app lets a user enter a key, request foreground permission and obtain a single location. No working key is included.
 
-```sh
-flutter pub get
-flutter precache --android
-dart format --output=none --set-exit-if-changed lib test example/lib
-flutter analyze --no-pub
-flutter test --no-pub
-cd android
-./gradlew testDebugUnitTest -PflutterSdk=/absolute/path/to/flutter
-```
-
-Native tests use a fake acquisition backend and Robolectric: startup injection, delegated services, persistence/recovery, concurrent subscriptions, failed replacements, cancellation, SDK error completion, jittered callback delivery, timestamp/source/mock mapping and worker-thread dispatch. They do not prove real Tencent authorization, device positioning or OEM background survival. Validate those on a real Android device with the application's key.
-
-For a locally built host SDK, native compatibility checks accept `-PtraceletSdkJar=/absolute/path/to/classes.jar`. This is a verification override, not a runtime dependency change.
+Verify the adapter in the Prop Android build and use the app's key when testing on a device. To run native tests separately, pass `-PtraceletSdkJar=/absolute/path/to/classes.jar` from the same Tracelet AAR and `-PflutterSdk=/absolute/path/to/flutter`.
 
 ## License and references
 

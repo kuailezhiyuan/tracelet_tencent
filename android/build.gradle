@@ -65,15 +65,12 @@ dependencies {
     implementation 'com.tencent.map.geolocation:TencentLocationSdk-openplatform:7.6.1.9'
     implementation 'androidx.core:core-ktx:1.13.1'
 
-    // The host's tracelet_android plugin supplies the runtime SDK. Do not bundle
-    // a second SDK/AAR or require the MemoLanes fork in this adapter.
+    // Flutter hosts inherit the AAR from tracelet_android. A standalone test
+    // can be run with classes.jar from that same AAR.
     def sdkJar = project.findProperty('traceletSdkJar')
     if (sdkJar != null) {
         compileOnly files(sdkJar)
         testImplementation files(sdkJar)
-    } else {
-        compileOnly 'com.ikolvi:tracelet-sdk:3.8.9'
-        testImplementation('com.ikolvi:tracelet-sdk:' + (project.findProperty('traceletTestSdkVersion') ?: '3.8.10'))
     }
 
     // Flutter injects its embedding in host builds. Standalone native tests use
